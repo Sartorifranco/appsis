@@ -16,11 +16,66 @@ const cors    = require('cors')
 const axios   = require('axios')
 const https   = require('https')
 const crypto  = require('crypto')
+const admin   = require('firebase-admin')
 
 const app  = express()
 const PORT = parseInt(process.env.NVR_PROXY_PORT || '3001', 10)
+const HOST = process.env.NVR_PROXY_HOST || '127.0.0.1'
 
-app.use(cors())
+const ALLOWED_ORIGINS = new Set(
+  (process.env.NVR_PROXY_ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',').map(o => o.trim()).filter(Boolean),
+)
+
+// ── Autenticación: Firebase ID token (BacarPass) + allowlist corporativa ─────
+
+const FIREBASE_PROJECT_ID =
+  process.env.FIREBASE_PROJECT_ID || process.env.VITE_BACARPASS_PROJECT_ID || ''
+
+admin.initializeApp(FIREBASE_PROJECT_ID ? { projectId: FIREBASE_PROJECT_ID } : undefined)
+
+// Mismo criterio que isAuthorized() en storage.rules. Los dominios exigen el
+// email en minúsculas (forma canónica que emite Firebase Auth).
+const ALLOWED_EMAIL_DOMAINS = [/^.*@bacarsa\.com\.ar$/, /^.*@bacar\.app$/]
+const ALLOWED_EMAILS = new Set([
+  'sistemas.TI@bacarsa.com.ar',
+  'implementaciones.it@bacarsa.com.ar',
+])
+
+function isAuthorizedEmail(email) {
+  if (typeof email !== 'string' || email === '') return false
+  if (ALLOWED_EMAILS.has(email)) return true
+  return email === email.toLowerCase() && ALLOWED_EMAIL_DOMAINS.some(re => re.test(email))
+}
+
+async function requireCorporateUser(req, res, next) {
+  const match = /^Bearer ([^\s]+)$/.exec(req.get('authorization') || '')
+  if (!match) return res.status(401).json({ error: 'No autenticado' })
+  let decoded
+  try {
+    decoded = await admin.auth().verifyIdToken(match[1])
+  } catch {
+    return res.status(401).json({ error: 'Token inválido o expirado' })
+  }
+  if (decoded.email_verified !== true || !isAuthorizedEmail(decoded.email)) {
+    return res.status(403).json({ error: 'Usuario no autorizado' })
+  }
+  next()
+}
+
+app.use((req, res, next) => {
+  const origin = req.get('origin')
+  if (origin !== undefined && !ALLOWED_ORIGINS.has(origin)) {
+    return res.status(403).json({ error: 'Origen no permitido' })
+  }
+  next()
+})
+app.use(cors({
+  origin:         [...ALLOWED_ORIGINS],
+  methods:        ['GET', 'PUT'],
+  allowedHeaders: ['Authorization', 'Content-Type'],
+}))
+app.use(requireCorporateUser)
 app.use(express.json())
 
 const httpsAgent = new https.Agent({ rejectUnauthorized: false })
@@ -1151,8 +1206,11 @@ app.get('/api/omada/switch/:mac/ports', async (req, res) => {
 
 // ── Startup ──────────────────────────────────────────────────────────────────
 
-app.listen(PORT, () => {
-  console.log(`\n🟢 IT Ops Hub – NVR Proxy en http://localhost:${PORT}`)
+app.listen(PORT, HOST, () => {
+  console.log(`\n🟢 IT Ops Hub – NVR Proxy en http://${HOST}:${PORT}`)
+  if (!FIREBASE_PROJECT_ID) {
+    console.log('   ⚠️  FIREBASE_PROJECT_ID / VITE_BACARPASS_PROJECT_ID sin definir: no se podrán verificar los tokens')
+  }
   if (NVRS.length === 0) {
     console.log('   ⚠️  Sin NVRs configurados. Completá NVR_1_BASE_URL en .env')
   } else {

@@ -210,6 +210,9 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 | Variable | Descripción |
 |----------|-------------|
 | `NVR_PROXY_PORT` | Puerto del proxy (default **3001**) |
+| `NVR_PROXY_HOST` | Interfaz donde escucha el proxy (default **127.0.0.1**) |
+| `NVR_PROXY_ALLOWED_ORIGINS` | Orígenes de browser permitidos, coma-separados (default `http://localhost:5173,http://127.0.0.1:5173`) |
+| `FIREBASE_PROJECT_ID` | Proyecto Firebase para verificar ID tokens (default `VITE_BACARPASS_PROJECT_ID`) |
 | `NVR_N_NAME`, `NVR_N_BASE_URL`, `NVR_N_USERNAME`, `NVR_N_PASSWORD`, `NVR_N_BRAND`, `NVR_N_CHANNELS` | NVR 1…7 (`dahua` \| `hikvision`; canales `1-48`, etc.) |
 | `OMADA_URL`, `OMADA_USER`, `OMADA_PASS`, `OMADA_SITE_ID` | Controlador Omada SDN |
 | `TICKETS_API_URL`, `TICKETS_ADMIN_EMAIL`, `TICKETS_ADMIN_PASS` | Backend de tickets + credenciales admin para JWT |
@@ -219,6 +222,9 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 ## API del proxy local (`server/nvr-proxy.cjs`)
 
 Base: `http://localhost:3001` (en dev el browser usa `/api/...` vía Vite).
+
+Todas las rutas exigen `Authorization: Bearer <Firebase ID token>` de un usuario con email verificado
+dentro de la misma allowlist corporativa que `storage.rules`; sin token válido responden 401/403.
 
 ### NVR
 

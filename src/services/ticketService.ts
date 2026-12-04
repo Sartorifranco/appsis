@@ -10,6 +10,7 @@
  */
 
 import type { Ticket, TicketEstado, TicketPrioridad, TicketCategoria } from '@/types'
+import { proxyFetch } from './proxyFetch'
 
 const BASE = '/api/tickets-proxy'
 
@@ -96,7 +97,7 @@ function mapTicket(r: RawTicket): Ticket {
 // ── Fetch helper ──────────────────────────────────────────────────────────────
 
 async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await proxyFetch(`${BASE}${path}`, {
     ...opts,
     signal: AbortSignal.timeout(12_000),
     headers: { 'Content-Type': 'application/json', ...(opts?.headers ?? {}) },
