@@ -1,4 +1,5 @@
 import type { NvrChannel, NvrHdd, NvrInfo, NvrStatus } from '@/types'
+import { proxyFetch } from './proxyFetch'
 
 const BASE = '/api/nvr'
 
@@ -68,14 +69,14 @@ function mapNvrStatus(data: Record<string, unknown>): NvrStatus {
 
 /** Obtiene el estado (HDD + canales) de un NVR específico */
 export async function fetchNvrStatus(nvrId: number = 1): Promise<NvrStatus> {
-  const res = await fetch(`${BASE}/${nvrId}/status`, { signal: AbortSignal.timeout(12000) })
+  const res = await proxyFetch(`${BASE}/${nvrId}/status`, { signal: AbortSignal.timeout(12000) })
   if (!res.ok) throw new Error(`Proxy NVR ${nvrId} respondió ${res.status}`)
   return mapNvrStatus((await res.json()) as Record<string, unknown>)
 }
 
 /** Obtiene solo el estado de grabación de los canales (polling liviano) */
 export async function fetchRecordingStatus(nvrId: number = 1): Promise<NvrChannel[]> {
-  const res = await fetch(`${BASE}/${nvrId}/recording`, { signal: AbortSignal.timeout(8000) })
+  const res = await proxyFetch(`${BASE}/${nvrId}/recording`, { signal: AbortSignal.timeout(8000) })
   if (!res.ok) throw new Error(`Proxy NVR ${nvrId} respondió ${res.status}`)
   const data = (await res.json()) as Record<string, unknown>
   const raw  = Array.isArray(data['channels']) ? (data['channels'] as Record<string, unknown>[]) : []
@@ -84,7 +85,7 @@ export async function fetchRecordingStatus(nvrId: number = 1): Promise<NvrChanne
 
 /** Lista todos los NVRs configurados en el proxy */
 export async function fetchNvrList(): Promise<NvrInfo[]> {
-  const res = await fetch('/api/nvrs', { signal: AbortSignal.timeout(5000) })
+  const res = await proxyFetch('/api/nvrs', { signal: AbortSignal.timeout(5000) })
   if (!res.ok) throw new Error(`Proxy respondió ${res.status}`)
   const data = (await res.json()) as { nvrs: NvrInfo[] }
   return data.nvrs ?? []
@@ -92,7 +93,7 @@ export async function fetchNvrList(): Promise<NvrInfo[]> {
 
 /** Estado de todos los NVRs en paralelo (un solo request) */
 export async function fetchAllNvrsStatus(): Promise<NvrStatus[]> {
-  const res = await fetch('/api/nvr/all/status', { signal: AbortSignal.timeout(20000) })
+  const res = await proxyFetch('/api/nvr/all/status', { signal: AbortSignal.timeout(20000) })
   if (!res.ok) throw new Error(`Proxy respondió ${res.status}`)
   const data = (await res.json()) as { nvrs: Record<string, unknown>[] }
   return (data.nvrs ?? []).map(mapNvrStatus)
@@ -100,7 +101,7 @@ export async function fetchAllNvrsStatus(): Promise<NvrStatus[]> {
 
 export async function checkNvrProxy(): Promise<boolean> {
   try {
-    const res = await fetch('/api/nvrs', { signal: AbortSignal.timeout(4000) })
+    const res = await proxyFetch('/api/nvrs', { signal: AbortSignal.timeout(4000) })
     return res.ok
   } catch { return false }
 }

@@ -7,6 +7,8 @@
  * SSL self-signed del controlador se ignora server-side.
  */
 
+import { proxyFetch } from './proxyFetch'
+
 // ── Tipos ──────────────────────────────────────────────────────────────────
 
 export type OmadaDeviceType = 'ap' | 'switch' | 'gateway' | 'eapSwitch' | 'unknown'
@@ -171,7 +173,7 @@ function mapDevice(d: Record<string, any>): OmadaDevice {
 // ── Fetch helper ────────────────────────────────────────────────────────────
 
 async function apiFetch<T>(path: string): Promise<T> {
-  const res = await fetch(`/api/omada${path}`, {
+  const res = await proxyFetch(`/api/omada${path}`, {
     signal: AbortSignal.timeout(14_000),
   })
   const body = await res.json().catch(() => ({})) as Record<string, unknown>
