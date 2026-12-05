@@ -211,8 +211,19 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 |----------|-------------|
 | `NVR_PROXY_PORT` | Puerto del proxy (default **3001**) |
 | `NVR_N_NAME`, `NVR_N_BASE_URL`, `NVR_N_USERNAME`, `NVR_N_PASSWORD`, `NVR_N_BRAND`, `NVR_N_CHANNELS` | NVR 1…7 (`dahua` \| `hikvision`; canales `1-48`, etc.) |
+| `NVR_N_CA_FILE`, `NVR_N_CERT_FINGERPRINT` | Confianza TLS del NVR N (ver abajo) |
 | `OMADA_URL`, `OMADA_USER`, `OMADA_PASS`, `OMADA_SITE_ID` | Controlador Omada SDN |
+| `OMADA_CA_FILE`, `OMADA_CERT_FINGERPRINT` | Confianza TLS del controlador Omada (ver abajo) |
 | `TICKETS_API_URL`, `TICKETS_ADMIN_EMAIL`, `TICKETS_ADMIN_PASS` | Backend de tickets + credenciales admin para JWT |
+
+#### Certificados TLS (Omada y NVR)
+
+El proxy **siempre verifica** el certificado HTTPS del controlador Omada y de cada NVR; si no es de confianza, la conexión se corta antes de enviar usuario o contraseña. Para equipos con certificado self-signed o de una CA interna:
+
+- `*_CA_FILE`: ruta a un PEM con la CA (o el propio certificado self-signed del equipo). Reemplaza a las CAs del sistema para ese equipo. Exportarlo, por ejemplo, con `openssl s_client -connect controlador:8043 -showcerts </dev/null` **desde una red de confianza** y verificarlo contra el equipo.
+- `*_CERT_FINGERPRINT`: SHA-256 del certificado (`openssl x509 -in cert.pem -noout -fingerprint -sha256`). Reemplaza la comprobación de hostname (útil si el certificado no incluye la IP); la cadena se sigue validando contra `*_CA_FILE`, así que con certificados self-signed hay que configurar ambos.
+
+Usar `https://` en `NVR_N_BASE_URL` y `OMADA_URL`: con `http://` las credenciales viajan sin cifrar (el proxy lo advierte al arrancar).
 
 ---
 
