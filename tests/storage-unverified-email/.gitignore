@@ -1,0 +1,5 @@
+storage.rules
+firebase-debug.log
+*-debug.log
+firestore-debug.log
+ui-debug.log
