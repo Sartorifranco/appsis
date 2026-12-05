@@ -50,18 +50,17 @@ function xmlBlocks(text: string, tag: string): string[] {
   return [...text.matchAll(re)].map((m) => m[0]);
 }
 
-// ── HTTP client con Basic Auth (acepta self-signed certs) ───────────────────
+// ── HTTP client con Basic Auth ──────────────────────────────────────────────
+// El certificado del NVR siempre se verifica. Para certificados self-signed o
+// de una CA interna, agregar esa CA con NODE_EXTRA_CA_CERTS.
 
 function makeRequest(
   url: string, user: string, pass: string, timeoutMs = 8000
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
-    const agent  = parsed.protocol === "https:"
-      ? new https.Agent({ rejectUnauthorized: false })
-      : undefined;
 
-    const options: http.RequestOptions = {
+    const options: https.RequestOptions = {
       hostname: parsed.hostname,
       port:     parsed.port || (parsed.protocol === "https:" ? "443" : "80"),
       path:     parsed.pathname + parsed.search,
@@ -70,7 +69,7 @@ function makeRequest(
         Authorization: "Basic " + Buffer.from(`${user}:${pass}`).toString("base64"),
         Accept: "application/xml, text/xml, */*",
       },
-      agent,
+      rejectUnauthorized: true,
       timeout: timeoutMs,
     };
 
