@@ -3,9 +3,12 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // Solo usuarios autenticados con email corporativo @bacarsa.com.ar
+    // verificado: cualquiera puede registrarse con email/contraseña usando un
+    // dominio corporativo, pero no puede verificar una casilla que no controla.
     function isAuthorized() {
       return request.auth != null
         && request.auth.token.email != null
+        && request.auth.token.email_verified == true
         && (
           request.auth.token.email.matches('.*@bacarsa\\.com\\.ar')
           || request.auth.token.email.matches('.*@bacar\\.app')
