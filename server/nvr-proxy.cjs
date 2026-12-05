@@ -16,6 +16,7 @@ const cors    = require('cors')
 const axios   = require('axios')
 const https   = require('https')
 const crypto  = require('crypto')
+const fs      = require('fs')
 
 const app  = express()
 const PORT = parseInt(process.env.NVR_PROXY_PORT || '3001', 10)
@@ -23,7 +24,47 @@ const PORT = parseInt(process.env.NVR_PROXY_PORT || '3001', 10)
 app.use(cors())
 app.use(express.json())
 
-const httpsAgent = new https.Agent({ rejectUnauthorized: false })
+// ── TLS ───────────────────────────────────────────────────────────────────────
+
+function normalizeFingerprint(value) {
+  return String(value || '').replace(/[:\s]/g, '').toUpperCase()
+}
+
+/**
+ * Agente HTTPS con verificación de certificado SIEMPRE activa.
+ *
+ * Para equipos con certificado self-signed o CA interna:
+ *   <PREFIX>_CA_FILE          PEM con la CA (o el propio certificado self-signed)
+ *                             en la que se confía, en lugar de las CAs del sistema.
+ *   <PREFIX>_CERT_FINGERPRINT SHA-256 del certificado del servidor. Reemplaza la
+ *                             comprobación de hostname (útil si el certificado no
+ *                             incluye la IP), pero la cadena se sigue validando.
+ */
+function createHttpsAgent(prefix) {
+  const caFile = (process.env[`${prefix}_CA_FILE`] || '').trim()
+  const pin    = normalizeFingerprint(process.env[`${prefix}_CERT_FINGERPRINT`])
+  if (pin && !/^[0-9A-F]{64}$/.test(pin)) {
+    throw new Error(`${prefix}_CERT_FINGERPRINT debe ser un SHA-256 (64 dígitos hex)`)
+  }
+  const options = { rejectUnauthorized: true }
+  if (caFile) options.ca = fs.readFileSync(caFile)
+  if (pin) {
+    // Node sólo invoca checkServerIdentity si la cadena ya verificó contra `ca`.
+    options.checkServerIdentity = (_host, cert) => {
+      if (normalizeFingerprint(cert && cert.fingerprint256) === pin) return undefined
+      const err = new Error(`Certificado TLS no coincide con ${prefix}_CERT_FINGERPRINT`)
+      err.code = 'ERR_TLS_CERT_FINGERPRINT_MISMATCH'
+      return err
+    }
+  }
+  return new https.Agent(options)
+}
+
+function warnIfPlainHttp(label, url) {
+  if (/^http:\/\//i.test(url)) {
+    console.warn(`⚠️  ${label}: ${url} usa HTTP sin cifrar; las credenciales viajan en claro. Usar https://`)
+  }
+}
 
 // ── Utilidades compartidas ────────────────────────────────────────────────────
 
@@ -75,7 +116,7 @@ function parseChannels(str) {
 // FACTORY: crea una instancia completa de NVR con estado aislado
 // ══════════════════════════════════════════════════════════════════════════════
 
-function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
+function createNvrInstance({ id, name, url, user, pass, brand, channelStr, httpsAgent }) {
   const channels = parseChannels(channelStr)
 
   // ── Estado por instancia ─────────────────────────────────────────────────
@@ -615,6 +656,7 @@ function loadNvrConfigs() {
     const urlKey  = `NVR_${n}_BASE_URL`
     const baseUrl = (process.env[urlKey] || '').replace(/\/$/, '')
     if (!baseUrl) continue  // NVR no configurado → saltar
+    warnIfPlainHttp(`NVR_${n}_BASE_URL`, baseUrl)
 
     nvrs.push(createNvrInstance({
       id:         n,
@@ -624,6 +666,7 @@ function loadNvrConfigs() {
       pass:       process.env[`NVR_${n}_PASSWORD`]  || '',
       brand:      (process.env[`NVR_${n}_BRAND`]    || 'dahua').toLowerCase(),
       channelStr: process.env[`NVR_${n}_CHANNELS`]  || '1-16',
+      httpsAgent: createHttpsAgent(`NVR_${n}`),
     }))
   }
   return nvrs
@@ -821,11 +864,12 @@ const OMADA_USER = process.env.OMADA_USER  || ''
 const OMADA_PASS = process.env.OMADA_PASS  || ''
 const OMADA_SITE = process.env.OMADA_SITE_ID || 'Default'
 
-// Instancia axios dedicada con SSL permisivo (certificados self-signed)
+// Certificado self-signed del controlador: configurar OMADA_CA_FILE / OMADA_CERT_FINGERPRINT
 const omadaHttp = axios.create({
-  httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false }),
+  httpsAgent: createHttpsAgent('OMADA'),
   timeout: 12_000,
 })
+if (OMADA_URL) warnIfPlainHttp('OMADA_URL', OMADA_URL)
 
 let _omadaToken    = null
 let _omadaCookie   = ''
