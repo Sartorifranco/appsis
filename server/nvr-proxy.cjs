@@ -776,12 +776,20 @@ app.get('/api/tickets-proxy/tickets', async (req, res) => {
   }
 })
 
+/** Devuelve el id de ticket si es un entero positivo; si no, null */
+function parseTicketId(raw) {
+  const s = String(raw ?? '')
+  return /^[1-9]\d{0,15}$/.test(s) ? s : null
+}
+
 /** PUT /api/tickets-proxy/tickets/:id/status — actualizar estado */
 app.put('/api/tickets-proxy/tickets/:id/status', async (req, res) => {
   if (!TICKETS_URL) return res.status(503).json({ error: 'Sistema de tickets no configurado' })
+  const id = parseTicketId(req.params.id)
+  if (!id) return res.status(400).json({ error: 'ID de ticket inválido' })
   try {
     const { data } = await ticketsRequest(
-      'put', `/api/tickets/${req.params.id}/status`, req.body)
+      'put', `/api/tickets/${encodeURIComponent(id)}/status`, req.body)
     res.json(data)
   } catch (e) {
     console.error('[Tickets status]', e.response?.data ?? e.message)
@@ -792,9 +800,11 @@ app.put('/api/tickets-proxy/tickets/:id/status', async (req, res) => {
 /** PUT /api/tickets-proxy/tickets/:id/reassign — reasignar agente */
 app.put('/api/tickets-proxy/tickets/:id/reassign', async (req, res) => {
   if (!TICKETS_URL) return res.status(503).json({ error: 'Sistema de tickets no configurado' })
+  const id = parseTicketId(req.params.id)
+  if (!id) return res.status(400).json({ error: 'ID de ticket inválido' })
   try {
     const { data } = await ticketsRequest(
-      'put', `/api/tickets/${req.params.id}/reassign`, req.body)
+      'put', `/api/tickets/${encodeURIComponent(id)}/reassign`, req.body)
     res.json(data)
   } catch (e) {
     res.status(e.response?.status ?? 502).json({ error: e.response?.data?.message ?? e.message })
@@ -857,7 +867,7 @@ async function omadaDiscover() {
 
 /** Construye la URL de API con o sin el prefijo omadacId */
 function omadaApiUrl(path) {
-  return _omadacId ? `${OMADA_URL}/${_omadacId}${path}` : `${OMADA_URL}${path}`
+  return _omadacId ? `${OMADA_URL}/${encodeURIComponent(_omadacId)}${path}` : `${OMADA_URL}${path}`
 }
 
 /**
@@ -1053,7 +1063,7 @@ app.get('/api/omada/devices', async (_, res) => {
   try {
     await omadaGetToken()
     const siteId = await omadaResolveSite()
-    const { data } = await omadaReq('get', `/api/v2/sites/${siteId}/devices`, {
+    const { data } = await omadaReq('get', `/api/v2/sites/${encodeURIComponent(siteId)}/devices`, {
       currentPage: 1, currentPageSize: 200,
     })
     if (data.errorCode !== 0) throw new Error(data.msg ?? `Error ${data.errorCode}`)
@@ -1073,7 +1083,7 @@ app.get('/api/omada/clients', async (_, res) => {
   try {
     await omadaGetToken()
     const siteId = await omadaResolveSite()
-    const { data } = await omadaReq('get', `/api/v2/sites/${siteId}/clients`, {
+    const { data } = await omadaReq('get', `/api/v2/sites/${encodeURIComponent(siteId)}/clients`, {
       currentPage: 1, currentPageSize: 500,
     })
     if (data.errorCode !== 0) throw new Error(data.msg ?? `Error ${data.errorCode}`)
@@ -1102,7 +1112,7 @@ app.get('/api/omada/stat', async (_, res) => {
   try {
     await omadaGetToken()
     const siteId = await omadaResolveSite()
-    const { data } = await omadaReq('get', `/api/v2/sites/${siteId}/stat/traffic`)
+    const { data } = await omadaReq('get', `/api/v2/sites/${encodeURIComponent(siteId)}/stat/traffic`)
     res.json({ success: true, data: data.result ?? {}, available: data.errorCode === 0 })
   } catch {
     res.json({ success: true, data: {}, available: false })
@@ -1116,7 +1126,7 @@ app.get('/api/omada/devices/full', async (_, res) => {
   try {
     await omadaGetToken()
     const siteId = await omadaResolveSite()
-    const { data } = await omadaReq('get', `/api/v2/sites/${siteId}/devices`, {
+    const { data } = await omadaReq('get', `/api/v2/sites/${encodeURIComponent(siteId)}/devices`, {
       currentPage: 1, currentPageSize: 200,
     })
     if (data.errorCode !== 0) throw new Error(data.msg ?? `Error ${data.errorCode}`)
@@ -1132,12 +1142,15 @@ app.get('/api/omada/devices/full', async (_, res) => {
 // Devuelve todos los puertos de un switch con estado, velocidad y tráfico
 app.get('/api/omada/switch/:mac/ports', async (req, res) => {
   if (!OMADA_URL) return res.status(503).json({ error: 'Omada no configurado' })
-  const { mac } = req.params
+  const mac = String(req.params.mac ?? '')
+  if (!/^[0-9A-Fa-f]{2}([:-]?)(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}$/.test(mac)) {
+    return res.status(400).json({ error: 'MAC de switch inválida' })
+  }
   try {
     await omadaGetToken()
     const siteId = await omadaResolveSite()
     const { data } = await omadaReq('get',
-      `/api/v2/sites/${siteId}/switches/${mac}/ports`,
+      `/api/v2/sites/${encodeURIComponent(siteId)}/switches/${encodeURIComponent(mac)}/ports`,
       { currentPage: 1, currentPageSize: 200 },
     )
     if (data.errorCode !== 0) throw new Error(data.msg ?? `Error ${data.errorCode}`)
