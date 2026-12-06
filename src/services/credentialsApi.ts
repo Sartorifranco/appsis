@@ -1,18 +1,12 @@
 /**
  * Cliente para la API externa de contraseñas/credenciales.
- * URL y token desde variables de entorno.
+ * El browser consulta el proxy (server/nvr-proxy.cjs) con el ID token del usuario;
+ * la URL y el token de la API externa (CREDENTIALS_API_*) viven solo en el servidor.
  */
 
-function getApiUrl(): string {
-  const url = import.meta.env.VITE_CREDENTIALS_API_URL
-  if (!url) throw new Error('VITE_CREDENTIALS_API_URL no está definida en .env')
-  return url.replace(/\/$/, '')
-}
+import type { User } from 'firebase/auth'
 
-function getApiToken(): string {
-  const token = import.meta.env.VITE_CREDENTIALS_API_TOKEN
-  return token ?? ''
-}
+const ENDPOINT = '/api/credentials'
 
 export interface CredentialItem {
   id?: string
@@ -30,33 +24,30 @@ export interface CredentialsApiResponse {
   [key: string]: unknown
 }
 
-/**
- * Obtiene la lista de credenciales desde la API externa.
- * Usa VITE_CREDENTIALS_API_URL y VITE_CREDENTIALS_API_TOKEN.
- */
-export async function fetchCredentials(): Promise<CredentialsApiResponse> {
-  const baseUrl = getApiUrl()
-  const token = getApiToken()
-  const headers: HeadersInit = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
+/** El proxy responde que CREDENTIALS_API_URL no está configurada. */
+export class CredentialsApiNotConfiguredError extends Error {
+  constructor() {
+    super('API de credenciales no configurada')
+    this.name = 'CredentialsApiNotConfiguredError'
   }
-  if (token) {
-    (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
-  }
-  const res = await fetch(baseUrl, {
-    method: 'GET',
-    headers,
-  })
-  if (!res.ok) {
-    throw new Error(`Credenciales API: ${res.status} ${res.statusText}`)
-  }
-  return res.json() as Promise<CredentialsApiResponse>
 }
 
 /**
- * Comprueba si la API de credenciales está configurada (sin lanzar petición).
+ * Obtiene la lista de credenciales desde la API externa vía proxy.
  */
-export function isCredentialsApiConfigured(): boolean {
-  return Boolean(import.meta.env.VITE_CREDENTIALS_API_URL)
+export async function fetchCredentials(user: User): Promise<CredentialsApiResponse> {
+  const idToken = await user.getIdToken()
+  const res = await fetch(ENDPOINT, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+  })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { configured?: boolean; error?: string } | null
+    if (body?.configured === false) throw new CredentialsApiNotConfiguredError()
+    throw new Error(body?.error ?? `Credenciales API: ${res.status} ${res.statusText}`)
+  }
+  return res.json() as Promise<CredentialsApiResponse>
 }

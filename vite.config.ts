@@ -27,6 +27,9 @@ function itOpsProxy() {
 
 export default defineConfig({
   plugins: [react()],
+  // Solo estos grupos llegan al browser (el dev server inyecta todo import.meta.env en cada módulo).
+  // Secretos van sin prefijo VITE_ y los usa el proxy.
+  envPrefix: ['VITE_FIREBASE_', 'VITE_BACARPASS_', 'VITE_CAMERA_'],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -38,6 +41,7 @@ export default defineConfig({
       '/api/nvrs': itOpsProxy(),
       '/api/tickets-proxy': itOpsProxy(),
       '/api/omada': itOpsProxy(),
+      '/api/credentials': itOpsProxy(),
     },
   },
 })

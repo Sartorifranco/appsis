@@ -16,6 +16,7 @@ const cors    = require('cors')
 const axios   = require('axios')
 const https   = require('https')
 const crypto  = require('crypto')
+const { verifyFirebaseIdToken } = require('./firebase-auth.cjs')
 
 const app  = express()
 const PORT = parseInt(process.env.NVR_PROXY_PORT || '3001', 10)
@@ -813,6 +814,64 @@ app.get('/api/tickets-proxy/health', async (_req, res) => {
 })
 
 // ══════════════════════════════════════════════════════════════════════════════
+// PROXY API EXTERNA DE CREDENCIALES (requiere sesión BacarPass)
+// ══════════════════════════════════════════════════════════════════════════════
+
+const AUTH_PROJECT_ID =
+  process.env.BACARPASS_PROJECT_ID || process.env.VITE_BACARPASS_PROJECT_ID || 'legajosonline-959f6'
+const CREDENTIALS_URL   = (process.env.CREDENTIALS_API_URL || '').replace(/\/$/, '')
+const CREDENTIALS_TOKEN = process.env.CREDENTIALS_API_TOKEN || ''
+// El proyecto Firebase es compartido con otras apps: solo cuentas corporativas verificadas.
+const CREDENTIALS_ALLOWED_DOMAINS = (process.env.CREDENTIALS_ALLOWED_EMAIL_DOMAINS || 'bacarsa.com.ar,bacar.app')
+  .split(',')
+  .map(d => d.trim().toLowerCase())
+  .filter(Boolean)
+
+/** Exige `Authorization: Bearer <ID token Firebase>` de una cuenta corporativa verificada */
+async function requireHubUser(req, res, next) {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '')
+  if (!m) return res.status(401).json({ error: 'Sesión requerida' })
+  let claims
+  try {
+    claims = await verifyFirebaseIdToken(m[1], AUTH_PROJECT_ID)
+  } catch (e) {
+    console.warn('[Auth]', e.message)
+    return res.status(401).json({ error: 'Sesión inválida o expirada' })
+  }
+  const email  = typeof claims.email === 'string' ? claims.email.toLowerCase() : ''
+  const at     = email.lastIndexOf('@')
+  const domain = at > 0 ? email.slice(at + 1) : ''
+  if (claims.email_verified !== true || !CREDENTIALS_ALLOWED_DOMAINS.includes(domain)) {
+    return res.status(403).json({ error: 'Cuenta no autorizada' })
+  }
+  req.hubUser = { uid: claims.sub, email }
+  next()
+}
+
+/** GET /api/credentials — lista de la API externa; el token queda en el servidor */
+app.get('/api/credentials', requireHubUser, async (req, res) => {
+  if (!CREDENTIALS_URL) {
+    return res.status(503).json({ configured: false, error: 'API de credenciales no configurada' })
+  }
+  try {
+    const { data } = await axios.get(CREDENTIALS_URL, {
+      timeout: 10_000,
+      maxRedirects: 0,
+      headers: {
+        Accept: 'application/json',
+        ...(CREDENTIALS_TOKEN ? { Authorization: `Bearer ${CREDENTIALS_TOKEN}` } : {}),
+      },
+    })
+    console.log(`[Credenciales] consulta de ${req.hubUser.email}`)
+    res.json(data)
+  } catch (e) {
+    const status = e.response?.status
+    console.error('[Credenciales]', status ?? e.message)
+    res.status(502).json({ error: `API de credenciales: ${status ?? 'sin respuesta'}` })
+  }
+})
+
+// ══════════════════════════════════════════════════════════════════════════════
 // PROXY OMADA SDN CONTROLLER
 // ══════════════════════════════════════════════════════════════════════════════
 
@@ -1178,5 +1237,8 @@ app.listen(PORT, () => {
     ticketsGetToken().catch(e => console.warn(`   ⚠️  Tickets: ${e.message}`))
   } else {
     console.log(`\n   🎫 Tickets: No configurado (completá TICKETS_* en .env)`)
+  }
+  if (CREDENTIALS_URL) {
+    console.log(`\n   🔑 Credenciales: GET /api/credentials (proyecto auth: ${AUTH_PROJECT_ID})`)
   }
 })

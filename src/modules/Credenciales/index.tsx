@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Key, RefreshCw } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/context/AuthContext'
 import {
+  CredentialsApiNotConfiguredError,
   fetchCredentials,
-  isCredentialsApiConfigured,
   type CredentialItem,
   type CredentialsApiResponse,
 } from '@/services/credentialsApi'
@@ -38,28 +39,31 @@ function CredentialsList({ data }: { data: CredentialsApiResponse }) {
 }
 
 export function CredencialesPage() {
+  const { user } = useAuth()
+  const [configured, setConfigured] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<CredentialsApiResponse | null>(null)
 
   const load = useCallback(async () => {
-    if (!isCredentialsApiConfigured()) {
-      setError(null)
-      setData(null)
-      return
-    }
+    if (!user) return
     setLoading(true)
     setError(null)
     try {
-      const res = await fetchCredentials()
+      const res = await fetchCredentials(user)
+      setConfigured(true)
       setData(res)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error al cargar credenciales')
+      if (e instanceof CredentialsApiNotConfiguredError) {
+        setConfigured(false)
+      } else {
+        setError(e instanceof Error ? e.message : 'Error al cargar credenciales')
+      }
       setData(null)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [user])
 
   useEffect(() => {
     load()
@@ -70,7 +74,7 @@ export function CredencialesPage() {
       <h1 className="mb-6 text-2xl font-semibold">Credenciales</h1>
       <div className="space-y-6">
         <CredentialVault />
-        {!isCredentialsApiConfigured() && (
+        {!configured && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -80,13 +84,13 @@ export function CredencialesPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                Opcional: configura <code className="rounded bg-muted px-1">VITE_CREDENTIALS_API_URL</code> y
-                <code className="ml-1 rounded bg-muted px-1">VITE_CREDENTIALS_API_TOKEN</code> en tu .env.
+                Opcional: configura <code className="rounded bg-muted px-1">CREDENTIALS_API_URL</code> y
+                <code className="ml-1 rounded bg-muted px-1">CREDENTIALS_API_TOKEN</code> en el .env del proxy.
               </p>
             </CardContent>
           </Card>
         )}
-        {isCredentialsApiConfigured() && (
+        {configured && (
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="flex items-center gap-2">
