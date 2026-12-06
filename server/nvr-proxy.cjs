@@ -357,13 +357,17 @@ function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
         }
       }
       // Formato alternativo: "count=N" + "result[i].Channel=X"
-      const count = parseInt(props['count'] || '0', 10)
+      // count viene del NVR: se acota a los canales configurados para no
+      // bloquear el event loop con un valor arbitrario.
+      const rawCount = parseInt(props['count'] || '0', 10)
+      const count = Number.isSafeInteger(rawCount) && rawCount > 0
+        ? Math.min(rawCount, channels.length)
+        : 0
       for (let i = 0; i < count; i++) {
         const chRaw = props[`result[${i}].Channel`] || props[`EventIndex[${i}].Channel`]
-        if (chRaw !== undefined) {
-          const ch = parseInt(chRaw, 10)
-          if (!isNaN(ch)) active.add(ch + 1)
-        }
+        if (chRaw === undefined) break
+        const ch = parseInt(chRaw, 10)
+        if (!isNaN(ch)) active.add(ch + 1)
       }
 
       console.log(`[NVR ${id}] Motion: ${active.size} canal(es)` +
