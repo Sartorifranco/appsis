@@ -202,8 +202,8 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 | `VITE_FIREBASE_*` | Firebase “hub” alternativo (opcional; hoy no es el de login) |
 | `VITE_CAMERA_IPS` | IPs de cámaras para ping (coma-separadas) |
 | `VITE_CAMERA_CHECK_PORT` | Puerto TCP para comprobar si responde (default 80) |
-| `VITE_OMADA_*` | Referencia cliente; la integración real va por proxy |
-| `VITE_CREDENTIALS_API_*` | API externa opcional de credenciales |
+
+Solo los prefijos `VITE_FIREBASE_`, `VITE_BACARPASS_` y `VITE_CAMERA_` llegan al browser (`envPrefix` en `vite.config.ts`), y quedan en el JavaScript público: nunca poner tokens ni contraseñas ahí. Omada y la API de credenciales se configuran solo en el proxy.
 
 ### Proxy (solo servidor – nunca exponer al browser)
 
@@ -213,6 +213,8 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 | `NVR_N_NAME`, `NVR_N_BASE_URL`, `NVR_N_USERNAME`, `NVR_N_PASSWORD`, `NVR_N_BRAND`, `NVR_N_CHANNELS` | NVR 1…7 (`dahua` \| `hikvision`; canales `1-48`, etc.) |
 | `OMADA_URL`, `OMADA_USER`, `OMADA_PASS`, `OMADA_SITE_ID` | Controlador Omada SDN |
 | `TICKETS_API_URL`, `TICKETS_ADMIN_EMAIL`, `TICKETS_ADMIN_PASS` | Backend de tickets + credenciales admin para JWT |
+| `CREDENTIALS_API_URL`, `CREDENTIALS_API_TOKEN` | API externa opcional de credenciales (Bearer) |
+| `CREDENTIALS_ALLOWED_EMAIL_DOMAINS` | Dominios con email verificado que pueden usar `/api/credentials` (default `bacarsa.com.ar,bacar.app`) |
 
 ---
 
@@ -251,6 +253,12 @@ Base: `http://localhost:3001` (en dev el browser usa `/api/...` vía Vite).
 | PUT | `/api/tickets-proxy/tickets/:id/status` | Cambiar estado |
 | PUT | `/api/tickets-proxy/tickets/:id/reassign` | Reasignar |
 | GET | `/api/tickets-proxy/health` | Verificar JWT |
+
+### Credenciales (API externa)
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/api/credentials` | Lista de la API externa. Requiere `Authorization: Bearer <ID token Firebase BacarPass>` de un email verificado en `CREDENTIALS_ALLOWED_EMAIL_DOMAINS` |
 
 ---
 
