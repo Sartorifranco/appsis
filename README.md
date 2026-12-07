@@ -115,11 +115,11 @@ npm run dev -- --host 127.0.0.1
 Si necesitás crear o resetear un usuario de prueba (requiere `secrets/*.json`):
 
 ```bash
-node scripts/create-admin-user.cjs
-# opcional: ITOPS_ADMIN_EMAIL=... ITOPS_ADMIN_PASS=... node scripts/create-admin-user.cjs
+ITOPS_ADMIN_PASS=<contraseña> node scripts/create-admin-user.cjs
+# opcional: ITOPS_ADMIN_EMAIL=... ITOPS_ADMIN_PASS=<contraseña> node scripts/create-admin-user.cjs
 ```
 
-Por defecto crea `admin@admin.com` / `admin1` (Firebase exige contraseña ≥ 6 caracteres).
+`ITOPS_ADMIN_PASS` es obligatoria (mínimo 12 caracteres): el script no tiene contraseña por defecto y se niega a correr sin ella. Usá una contraseña propia y no la guardes en el repo. Si no definís `ITOPS_ADMIN_EMAIL`, el usuario es `admin@admin.com`. El script no marca el email como verificado.
 
 ### Reglas Firestore y email
 
@@ -281,8 +281,8 @@ firebase deploy --only firestore:rules,storage
 ## Scripts útiles
 
 ```bash
-# Crear / resetear usuario Firebase Auth (dev)
-node scripts/create-admin-user.cjs
+# Crear / resetear usuario Firebase Auth (dev); ITOPS_ADMIN_PASS es obligatoria
+ITOPS_ADMIN_PASS=<contraseña> node scripts/create-admin-user.cjs
 
 # Cargar gastos de ejemplo en itops_gastos
 node scripts/seed-gastos.cjs
