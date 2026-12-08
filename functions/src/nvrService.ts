@@ -10,6 +10,7 @@
  * Para uso en red local → usar server/nvr-proxy.cjs en su lugar.
  */
 
+import * as crypto from "crypto";
 import * as https from "https";
 import * as http from "http";
 
@@ -50,46 +51,93 @@ function xmlBlocks(text: string, tag: string): string[] {
   return [...text.matchAll(re)].map((m) => m[0]);
 }
 
-// ── HTTP client con Basic Auth (acepta self-signed certs) ───────────────────
+// ── HTTP client: solo https:// + Digest Auth (acepta self-signed certs) ─────
+// La contraseña nunca viaja en el request: un desafío Basic se rechaza.
 
-function makeRequest(
-  url: string, user: string, pass: string, timeoutMs = 8000
-): Promise<string> {
+interface RawResponse {
+  status: number;
+  wwwAuth: string;
+  body: string;
+}
+
+const md5 = (s: string): string => crypto.createHash("md5").update(s).digest("hex");
+
+let digestNc = 0;
+
+function buildDigestHeader(
+  method: string, uri: string, user: string, pass: string, wwwAuth: string
+): string {
+  const p: Record<string, string> = {};
+  wwwAuth.replace(/(\w+)=(?:"([^"]*)"|([^\s,]+))/g, (_m, k: string, v1?: string, v2?: string) => {
+    p[k.toLowerCase()] = (v1 ?? v2 ?? "").trim();
+    return "";
+  });
+  const realm  = p["realm"] || "";
+  const nonce  = p["nonce"] || "";
+  const qop    = p["qop"] ? "auth" : "";
+  const opaque = p["opaque"] || "";
+  const cnonce = crypto.randomBytes(8).toString("hex");
+  const nc     = (++digestNc).toString(16).padStart(8, "0");
+  const ha1 = md5(`${user}:${realm}:${pass}`);
+  const ha2 = md5(`${method}:${uri}`);
+  const response = qop
+    ? md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`)
+    : md5(`${ha1}:${nonce}:${ha2}`);
+  const parts = [
+    `Digest username="${user}"`, `realm="${realm}"`, `nonce="${nonce}"`,
+    `uri="${uri}"`, "algorithm=MD5", `response="${response}"`,
+  ];
+  if (qop)    parts.push(`qop=${qop}`, `nc=${nc}`, `cnonce="${cnonce}"`);
+  if (opaque) parts.push(`opaque="${opaque}"`);
+  return parts.join(", ");
+}
+
+function sendOnce(
+  parsed: URL, authorization: string | null, timeoutMs: number
+): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const agent  = parsed.protocol === "https:"
-      ? new https.Agent({ rejectUnauthorized: false })
-      : undefined;
-
-    const options: http.RequestOptions = {
+    const headers: http.OutgoingHttpHeaders = { Accept: "application/xml, text/xml, */*" };
+    if (authorization) headers.Authorization = authorization;
+    const req = https.request({
       hostname: parsed.hostname,
-      port:     parsed.port || (parsed.protocol === "https:" ? "443" : "80"),
+      port:     parsed.port || "443",
       path:     parsed.pathname + parsed.search,
       method:   "GET",
-      headers: {
-        Authorization: "Basic " + Buffer.from(`${user}:${pass}`).toString("base64"),
-        Accept: "application/xml, text/xml, */*",
-      },
-      agent,
-      timeout: timeoutMs,
-    };
-
-    const mod = parsed.protocol === "https:" ? https : http;
-    const req = mod.request(options, (res) => {
+      headers,
+      agent:    new https.Agent({ rejectUnauthorized: false }),
+      timeout:  timeoutMs,
+    }, (res) => {
       let data = "";
       res.on("data", (c: Buffer) => { data += c.toString(); });
       res.on("end", () => {
-        if (res.statusCode && res.statusCode >= 400) {
-          reject(new Error(`NVR HTTP ${res.statusCode}`));
-        } else {
-          resolve(data);
-        }
+        const auth = res.headers["www-authenticate"];
+        resolve({
+          status:  res.statusCode ?? 0,
+          wwwAuth: Array.isArray(auth) ? auth.join(", ") : (auth ?? ""),
+          body:    data,
+        });
       });
     });
     req.on("error", reject);
     req.on("timeout", () => { req.destroy(); reject(new Error("NVR timeout")); });
     req.end();
   });
+}
+
+async function makeRequest(
+  url: string, user: string, pass: string, timeoutMs = 8000
+): Promise<string> {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:") {
+    throw new Error("La URL del NVR debe usar https://");
+  }
+  let res = await sendOnce(parsed, null, timeoutMs);
+  if (res.status === 401 && res.wwwAuth.toLowerCase().startsWith("digest")) {
+    const uri = parsed.pathname + parsed.search;
+    res = await sendOnce(parsed, buildDigestHeader("GET", uri, user, pass, res.wwwAuth), timeoutMs);
+  }
+  if (res.status >= 300) throw new Error(`NVR HTTP ${res.status}`);
+  return res.body;
 }
 
 // ── Hikvision ISAPI ─────────────────────────────────────────────────────────

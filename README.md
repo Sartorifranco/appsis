@@ -214,6 +214,8 @@ Archivo único: **`.env` en la raíz**. El proxy (`server/nvr-proxy.cjs`) lo car
 | `OMADA_URL`, `OMADA_USER`, `OMADA_PASS`, `OMADA_SITE_ID` | Controlador Omada SDN |
 | `TICKETS_API_URL`, `TICKETS_ADMIN_EMAIL`, `TICKETS_ADMIN_PASS` | Backend de tickets + credenciales admin para JWT |
 
+`NVR_N_BASE_URL`, `OMADA_URL` y `TICKETS_API_URL` deben usar **`https://`**: si alguna configurada usa `http://`, el proxy no arranca. Los NVR se autentican solo con Digest (un desafío Basic se rechaza). El certificado del sistema de tickets se verifica; para una CA interna usá `NODE_EXTRA_CA_CERTS`.
+
 ---
 
 ## API del proxy local (`server/nvr-proxy.cjs`)
