@@ -27,6 +27,21 @@ const httpsAgent = new https.Agent({ rejectUnauthorized: false })
 
 // ── Utilidades compartidas ────────────────────────────────────────────────────
 
+/**
+ * Las URLs de upstream reciben credenciales (login de tickets, Omada, NVR),
+ * así que solo se aceptan con https://. Si una configurada no lo es, el proxy
+ * no arranca: nunca se envía nada a esa dirección.
+ */
+function requireHttpsUrl(name, value) {
+  let parsed = null
+  try { parsed = new URL(value) } catch {}
+  if (!parsed || parsed.protocol !== 'https:') {
+    console.error(`❌ ${name} debe ser una URL https:// (valor actual no permitido). El proxy no arranca.`)
+    process.exit(1)
+  }
+  return value
+}
+
 function md5(s) { return crypto.createHash('md5').update(s).digest('hex') }
 
 /** Extrae el primer valor de una etiqueta XML */
@@ -123,9 +138,12 @@ function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
     baseURL:    url,
     httpsAgent,
     timeout:    8000,
+    maxRedirects: 0,
     headers:    { Accept: 'application/xml, text/plain, text/html, */*' },
   })
 
+  // Solo Digest: la contraseña nunca viaja en el request. Un desafío Basic
+  // (del NVR o de quien responda en su lugar) se rechaza.
   client.interceptors.response.use(
     res => res,
     async err => {
@@ -133,11 +151,6 @@ function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
       const config = err.config
       if (!res || res.status !== 401 || config._digestRetry) throw err
       const wwwAuth = res.headers['www-authenticate'] || ''
-      if (wwwAuth.toLowerCase().startsWith('basic')) {
-        config._digestRetry = true
-        config.headers['Authorization'] = `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`
-        return client(config)
-      }
       if (!wwwAuth.toLowerCase().startsWith('digest')) throw err
       config._digestRetry = true
       const fullUrl = config.url || ''
@@ -615,6 +628,7 @@ function loadNvrConfigs() {
     const urlKey  = `NVR_${n}_BASE_URL`
     const baseUrl = (process.env[urlKey] || '').replace(/\/$/, '')
     if (!baseUrl) continue  // NVR no configurado → saltar
+    requireHttpsUrl(urlKey, baseUrl)
 
     nvrs.push(createNvrInstance({
       id:         n,
@@ -699,6 +713,10 @@ app.get('/api/nvr/:id/hdd', async (req, res) => {
 const TICKETS_URL   = (process.env.TICKETS_API_URL  || '').replace(/\/$/, '')
 const TICKETS_EMAIL = process.env.TICKETS_ADMIN_EMAIL || ''
 const TICKETS_PASS  = process.env.TICKETS_ADMIN_PASS  || ''
+if (TICKETS_URL) requireHttpsUrl('TICKETS_API_URL', TICKETS_URL)
+
+// Sin redirects: un 307/308 reenviaría el body del login (o el JWT) a otra URL.
+const ticketsHttp = axios.create({ maxRedirects: 0 })
 
 let _ticketsToken      = null
 let _ticketsTokenExp   = 0   // timestamp ms cuando expira
@@ -708,7 +726,7 @@ async function ticketsLogin() {
   if (!TICKETS_URL || !TICKETS_EMAIL || !TICKETS_PASS) {
     throw new Error('TICKETS_API_URL, TICKETS_ADMIN_EMAIL o TICKETS_ADMIN_PASS no configurados en .env')
   }
-  const { data } = await axios.post(
+  const { data } = await ticketsHttp.post(
     `${TICKETS_URL}/api/auth/login`,
     { email: TICKETS_EMAIL, password: TICKETS_PASS },
     { timeout: 8000, headers: { 'Content-Type': 'application/json' } },
@@ -738,14 +756,14 @@ async function ticketsRequest(method, path, body) {
     ...(body ? { data: body } : {}),
   }
   try {
-    return await axios(opts)
+    return await ticketsHttp(opts)
   } catch (e) {
     if (e.response?.status === 401) {
       // Token expirado → forzar renovación y reintentar
       _ticketsToken = null
       const fresh = await ticketsGetToken()
       opts.headers.Authorization = `Bearer ${fresh}`
-      return axios(opts)
+      return ticketsHttp(opts)
     }
     throw e
   }
@@ -820,11 +838,14 @@ const OMADA_URL  = (process.env.OMADA_URL  || '').replace(/\/$/, '')
 const OMADA_USER = process.env.OMADA_USER  || ''
 const OMADA_PASS = process.env.OMADA_PASS  || ''
 const OMADA_SITE = process.env.OMADA_SITE_ID || 'Default'
+if (OMADA_URL) requireHttpsUrl('OMADA_URL', OMADA_URL)
 
-// Instancia axios dedicada con SSL permisivo (certificados self-signed)
+// Instancia axios dedicada con SSL permisivo (certificados self-signed).
+// Sin redirects: un 307/308 reenviaría el body del login a otra URL.
 const omadaHttp = axios.create({
   httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false }),
   timeout: 12_000,
+  maxRedirects: 0,
 })
 
 let _omadaToken    = null
