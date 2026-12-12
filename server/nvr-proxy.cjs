@@ -25,6 +25,14 @@ app.use(express.json())
 
 const httpsAgent = new https.Agent({ rejectUnauthorized: false })
 
+// Upstream replies (NVR, tickets, Omada) are buffered and parsed in-process;
+// axios aborts the socket once a body grows past this many bytes.
+const UPSTREAM_MAX_BYTES = 1024 * 1024
+const upstreamLimits = {
+  maxContentLength: UPSTREAM_MAX_BYTES,
+  maxBodyLength:    UPSTREAM_MAX_BYTES,
+}
+
 // ── Utilidades compartidas ────────────────────────────────────────────────────
 
 function md5(s) { return crypto.createHash('md5').update(s).digest('hex') }
@@ -124,6 +132,7 @@ function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
     httpsAgent,
     timeout:    8000,
     headers:    { Accept: 'application/xml, text/plain, text/html, */*' },
+    ...upstreamLimits,
   })
 
   client.interceptors.response.use(
@@ -403,9 +412,16 @@ function createNvrInstance({ id, name, url, user, pass, brand, channelStr }) {
     if (cap.rpc2 === false) return null
     const methods = ['record.getStatus', 'RecordUpdater.getStatus',
                      'recordUpdater.status.getStatus', 'VideoInput.getStatus']
+    let session
+    try {
+      session = await rpc2Login()
+    } catch (e) {
+      cap.rpc2 = false
+      console.log(`[NVR ${id}] RPC2 desactivado (${String(e.message).slice(0, 40)})`)
+      return null
+    }
     for (const method of methods) {
       try {
-        const session = await rpc2Login()
         const { data } = await client.post('/RPC2',
           { method, params: null, session, id: 10 }, { timeout: 5000 })
         if (!data?.result) continue
@@ -700,6 +716,8 @@ const TICKETS_URL   = (process.env.TICKETS_API_URL  || '').replace(/\/$/, '')
 const TICKETS_EMAIL = process.env.TICKETS_ADMIN_EMAIL || ''
 const TICKETS_PASS  = process.env.TICKETS_ADMIN_PASS  || ''
 
+const ticketsHttp = axios.create(upstreamLimits)
+
 let _ticketsToken      = null
 let _ticketsTokenExp   = 0   // timestamp ms cuando expira
 
@@ -708,7 +726,7 @@ async function ticketsLogin() {
   if (!TICKETS_URL || !TICKETS_EMAIL || !TICKETS_PASS) {
     throw new Error('TICKETS_API_URL, TICKETS_ADMIN_EMAIL o TICKETS_ADMIN_PASS no configurados en .env')
   }
-  const { data } = await axios.post(
+  const { data } = await ticketsHttp.post(
     `${TICKETS_URL}/api/auth/login`,
     { email: TICKETS_EMAIL, password: TICKETS_PASS },
     { timeout: 8000, headers: { 'Content-Type': 'application/json' } },
@@ -738,14 +756,14 @@ async function ticketsRequest(method, path, body) {
     ...(body ? { data: body } : {}),
   }
   try {
-    return await axios(opts)
+    return await ticketsHttp(opts)
   } catch (e) {
     if (e.response?.status === 401) {
       // Token expirado → forzar renovación y reintentar
       _ticketsToken = null
       const fresh = await ticketsGetToken()
       opts.headers.Authorization = `Bearer ${fresh}`
-      return axios(opts)
+      return ticketsHttp(opts)
     }
     throw e
   }
@@ -825,6 +843,7 @@ const OMADA_SITE = process.env.OMADA_SITE_ID || 'Default'
 const omadaHttp = axios.create({
   httpsAgent: new (require('https').Agent)({ rejectUnauthorized: false }),
   timeout: 12_000,
+  ...upstreamLimits,
 })
 
 let _omadaToken    = null
