@@ -52,6 +52,8 @@ function xmlBlocks(text: string, tag: string): string[] {
 
 // ── HTTP client con Basic Auth (acepta self-signed certs) ───────────────────
 
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+
 function makeRequest(
   url: string, user: string, pass: string, timeoutMs = 8000
 ): Promise<string> {
@@ -76,9 +78,19 @@ function makeRequest(
 
     const mod = parsed.protocol === "https:" ? https : http;
     const req = mod.request(options, (res) => {
-      let data = "";
-      res.on("data", (c: Buffer) => { data += c.toString(); });
+      const chunks: Buffer[] = [];
+      let received = 0;
+      res.on("data", (c: Buffer) => {
+        received += c.length;
+        if (received > MAX_RESPONSE_BYTES) {
+          req.destroy();
+          reject(new Error(`NVR response exceeded ${MAX_RESPONSE_BYTES} bytes`));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on("end", () => {
+        const data = Buffer.concat(chunks).toString();
         if (res.statusCode && res.statusCode >= 400) {
           reject(new Error(`NVR HTTP ${res.statusCode}`));
         } else {
